@@ -21,13 +21,13 @@ namespace Content.Server.Turrets;
 
 public sealed partial class DeployableTurretSystem : SharedDeployableTurretSystem
 {
-    [Dependency] private readonly HTNSystem _htn = default!;
-    [Dependency] private readonly SharedAppearanceSystem _appearance = default!;
-    [Dependency] private readonly SharedAudioSystem _audio = default!;
-    [Dependency] private readonly DeviceNetworkSystem _deviceNetwork = default!;
-    [Dependency] private readonly BatteryWeaponFireModesSystem _fireModes = default!;
-    [Dependency] private readonly TurretTargetSettingsSystem _turretTargetingSettings = default!;
-    [Dependency] private readonly IGameTiming _timing = default!;
+    [Dependency] private HTNSystem _htn = default!;
+    [Dependency] private SharedAppearanceSystem _appearance = default!;
+    [Dependency] private SharedAudioSystem _audio = default!;
+    [Dependency] private DeviceNetworkSystem _deviceNetwork = default!;
+    [Dependency] private BatteryWeaponFireModesSystem _fireModes = default!;
+    [Dependency] private TurretTargetSettingsSystem _turretTargetingSettings = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     public override void Initialize()
     {
@@ -89,12 +89,21 @@ public sealed partial class DeployableTurretSystem : SharedDeployableTurretSyste
 
         // Received a command to change access exemptions
         if (command == DeployableTurretControllerSystem.CmdSetAccessExemptions &&
-            args.Data.TryGetValue(command, out HashSet<int>? accessExemptions) &&
+            args.Data.TryGetValue(command, out HashSet<int>? assignmentExemptions) &&
             TryComp<TurretTargetSettingsComponent>(ent, out var turretTargetSettings))
         {
-            _turretTargetingSettings.SyncAccessLevelExemptions((ent, turretTargetSettings), accessExemptions);
+            _turretTargetingSettings.SyncAccessAssignmentExemptions((ent, turretTargetSettings), assignmentExemptions);
             return;
         }
+
+        if (command == DeployableTurretControllerSystem.CmdSetAccessExemptions &&
+            args.Data.TryGetValue(command, out HashSet<string>? nameExemptions) &&
+            TryComp<TurretTargetSettingsComponent>(ent, out var turretTargetSettings2))
+        {
+            _turretTargetingSettings.SyncAccessNameExemptions((ent, turretTargetSettings2), nameExemptions);
+            return;
+        }
+        //TIS check abck on this later above
 
         // Received a command to update the device network
         if (command == DeviceNetworkConstants.CmdUpdatedState)

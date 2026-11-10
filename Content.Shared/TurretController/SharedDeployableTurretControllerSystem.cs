@@ -1,3 +1,4 @@
+using System.Linq;
 using Content.Shared.Access;
 using Content.Shared.Access.Systems;
 using Content.Shared.Popups;
@@ -12,12 +13,12 @@ namespace Content.Shared.TurretController;
 /// </summary>
 public abstract partial class SharedDeployableTurretControllerSystem : EntitySystem
 {
-    [Dependency] private readonly AccessReaderSystem _accessreader = default!;
-    [Dependency] private readonly TurretTargetSettingsSystem _turretTargetingSettings = default!;
-    [Dependency] private readonly SharedUserInterfaceSystem _userInterfaceSystem = default!;
-    [Dependency] private readonly SharedPopupSystem _popup = default!;
-    [Dependency] private readonly SharedAudioSystem _audio = default!;
-    [Dependency] private readonly SharedAppearanceSystem _appearance = default!;
+    [Dependency] private AccessReaderSystem _accessreader = default!;
+    [Dependency] private TurretTargetSettingsSystem _turretTargetingSettings = default!;
+    [Dependency] private SharedUserInterfaceSystem _userInterfaceSystem = default!;
+    [Dependency] private SharedPopupSystem _popup = default!;
+    [Dependency] private SharedAudioSystem _audio = default!;
+    [Dependency] private SharedAppearanceSystem _appearance = default!;
 
     public override void Initialize()
     {
@@ -25,7 +26,9 @@ public abstract partial class SharedDeployableTurretControllerSystem : EntitySys
 
         // Handling of client messages
         SubscribeLocalEvent<DeployableTurretControllerComponent, DeployableTurretArmamentSettingChangedMessage>(OnArmamentSettingChanged);
-        SubscribeLocalEvent<DeployableTurretControllerComponent, DeployableTurretExemptAccessLevelChangedMessage>(OnExemptAccessLevelsChanged);
+        SubscribeLocalEvent<DeployableTurretControllerComponent, DeployableTurretExemptAccessAssignmentChangedMessage>(OnExemptAccessAssignmentsChanged);
+        SubscribeLocalEvent<DeployableTurretControllerComponent, DeployableTurretExemptAccessNameChangedMessage>(OnExemptAccessNameChanged);
+
     }
 
     private void OnArmamentSettingChanged(Entity<DeployableTurretControllerComponent> ent, ref DeployableTurretArmamentSettingChangedMessage args)
@@ -37,10 +40,19 @@ public abstract partial class SharedDeployableTurretControllerSystem : EntitySys
             bui.Update<DeployableTurretControllerBoundInterfaceState>();
     }
 
-    private void OnExemptAccessLevelsChanged(Entity<DeployableTurretControllerComponent> ent, ref DeployableTurretExemptAccessLevelChangedMessage args)
+    private void OnExemptAccessAssignmentsChanged(Entity<DeployableTurretControllerComponent> ent, ref DeployableTurretExemptAccessAssignmentChangedMessage args)
     {
         if (IsUserAllowedAccess(ent, args.Actor))
             ChangeExemptAccessAssignments(ent, args.AccessAssignments, args.Enabled, args.Actor);
+
+        if (_userInterfaceSystem.TryGetOpenUi(ent.Owner, DeployableTurretControllerUiKey.Key, out var bui))
+            bui.Update<DeployableTurretControllerBoundInterfaceState>();
+    }
+
+    private void OnExemptAccessNameChanged(Entity<DeployableTurretControllerComponent> ent, ref DeployableTurretExemptAccessNameChangedMessage args)
+    {
+        if (IsUserAllowedAccess(ent, args.Actor))
+            ChangeExemptAccessName(ent, args.AccessNames, args.Delete, args.Actor);
 
         if (_userInterfaceSystem.TryGetOpenUi(ent.Owner, DeployableTurretControllerUiKey.Key, out var bui))
             bui.Update<DeployableTurretControllerBoundInterfaceState>();
@@ -74,7 +86,30 @@ public abstract partial class SharedDeployableTurretControllerSystem : EntitySys
             if (!ent.Comp.AccessAssignments.Contains(accessAssignment))
                 continue;
 
-            _turretTargetingSettings.SetAccessLevelExemption(controller, accessAssignment, enabled);
+            _turretTargetingSettings.SetAccessAssignment(controller, accessAssignment, enabled);
+        }
+
+        Dirty(controller);
+
+        // Linked turrets are updated on the server side
+    }
+
+    protected virtual void ChangeExemptAccessName(
+        Entity<DeployableTurretControllerComponent> ent,
+        HashSet<string> exemptions,
+        bool delete,
+        EntityUid? user = null
+    )
+    {
+        // Update the controller
+        if (!TryComp<TurretTargetSettingsComponent>(ent, out var targetSettings))
+            return;
+
+        var controller = new Entity<TurretTargetSettingsComponent>(ent, targetSettings);
+
+        foreach (var accessName in exemptions)
+        {
+            _turretTargetingSettings.SetAccessName(controller, accessName, delete);
         }
 
         Dirty(controller);
@@ -87,7 +122,7 @@ public abstract partial class SharedDeployableTurretControllerSystem : EntitySys
         if (_accessreader.IsAllowed(user, ent))
             return true;
 
-        _popup.PopupClient(Loc.GetString("turret-controls-access-denied"), ent, user);
+        _popup.PopupEntity(Loc.GetString("turret-controls-access-denied"), ent, user);
         _audio.PlayPredicted(ent.Comp.AccessDeniedSound, ent, user);
 
         return false;
@@ -99,6 +134,15 @@ public abstract partial class SharedDeployableTurretControllerSystem : EntitySys
             return;
 
         var controller = new Entity<TurretTargetSettingsComponent>(ent, targetSettings);
-        _turretTargetingSettings.SetAccessLevelExemptions(controller, targetSettings.ExemptAccessAssignments, false);
+        _turretTargetingSettings.SetAccessAssignments(controller, targetSettings.ExemptAccessAssignments, false);
+    }
+
+    protected virtual void ClearExemptAccessNames(Entity<DeployableTurretControllerComponent> ent)
+    {
+         if (!TryComp<TurretTargetSettingsComponent>(ent, out var targetSettings))
+            return;
+
+        var controller = new Entity<TurretTargetSettingsComponent>(ent, targetSettings);
+        _turretTargetingSettings.SetAccessNames(controller, targetSettings.ExemptAccessNames, false);
     }
 }
